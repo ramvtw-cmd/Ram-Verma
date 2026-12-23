@@ -4,4 +4,5 @@ data/config.json
 data/bookings.json
 data/vouches.json
 data/messages.json
+data/services.json
 .env

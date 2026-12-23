@@ -625,6 +625,26 @@ function setShopStatus(status) {
   }
 }
 
+function renderCategoryFilters() {
+  const wrap = document.getElementById("category-filters");
+  const cats = ["All", ...new Set(state.services.map((s) => s.category).filter(Boolean))];
+  if (!cats.includes(state.selectedCategory)) state.selectedCategory = "All";
+  wrap.innerHTML = "";
+  for (const cat of cats) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = `pill-btn${state.selectedCategory === cat ? " active" : ""}`;
+    btn.dataset.cat = cat;
+    btn.textContent = cat;
+    btn.addEventListener("click", () => {
+      state.selectedCategory = cat;
+      renderCategoryFilters();
+      renderServices();
+    });
+    wrap.appendChild(btn);
+  }
+}
+
 async function loadCatalog() {
   const res = await fetch("/api/services");
   const data = await res.json();
@@ -636,6 +656,7 @@ async function loadCatalog() {
   document.getElementById("shop-notice").textContent = data.notice;
   setShopStatus(data.shopStatus || "open");
   updateCartBadge();
+  renderCategoryFilters();
   renderServices();
   renderChannels(state.channels);
   loadVouches();
@@ -657,15 +678,6 @@ function setupEvents() {
       document.querySelectorAll("#tier-subtabs .subtab-btn").forEach((b) => b.classList.remove("active"));
       btn.classList.add("active");
       state.selectedTier = btn.dataset.tier;
-      renderServices();
-    });
-  });
-
-  document.querySelectorAll("#category-filters .pill-btn").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      document.querySelectorAll("#category-filters .pill-btn").forEach((b) => b.classList.remove("active"));
-      btn.classList.add("active");
-      state.selectedCategory = btn.dataset.cat;
       renderServices();
     });
   });

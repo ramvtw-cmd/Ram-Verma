@@ -10,8 +10,9 @@ const CONFIG_PATH = path.join(DATA_DIR, "config.json");
 const BOOKINGS_PATH = path.join(DATA_DIR, "bookings.json");
 const VOUCHES_PATH = path.join(DATA_DIR, "vouches.json");
 const MESSAGES_PATH = path.join(DATA_DIR, "messages.json");
+const SERVICES_PATH = path.join(DATA_DIR, "services.json");
 
-const SERVICES = [
+const DEFAULT_SERVICES = [
   {
     id: "normal-raid",
     name: "1 Normal Raid",
@@ -191,6 +192,12 @@ function ensureDataFiles() {
   if (!fs.existsSync(BOOKINGS_PATH)) fs.writeFileSync(BOOKINGS_PATH, "[]");
   if (!fs.existsSync(VOUCHES_PATH)) fs.writeFileSync(VOUCHES_PATH, "[]");
   if (!fs.existsSync(MESSAGES_PATH)) fs.writeFileSync(MESSAGES_PATH, "[]");
+  if (!fs.existsSync(SERVICES_PATH)) fs.writeFileSync(SERVICES_PATH, JSON.stringify(DEFAULT_SERVICES, null, 2));
+}
+
+function getServices() {
+  const list = readJson(SERVICES_PATH, DEFAULT_SERVICES);
+  return Array.isArray(list) ? [...list].sort((a, b) => Number(a.baseMin) - Number(b.baseMin)) : DEFAULT_SERVICES;
 }
 
 function readJson(filePath, fallback) {
@@ -366,7 +373,7 @@ const server = http.createServer(async (req, res) => {
         notice: config.notice || "",
         channels,
         paymentTiers: PAYMENT_TIERS,
-        services: SERVICES
+        services: getServices()
       });
     }
 
@@ -434,7 +441,7 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, 400, { error: "Please tick at least one service to checkout." });
       }
 
-      const serviceMap = new Map(SERVICES.map((s) => [s.id, s]));
+      const serviceMap = new Map(getServices().map((s) => [s.id, s]));
       const calculatedItems = [];
       let totalMin = 0;
       let totalMax = 0;
@@ -731,6 +738,86 @@ const server = http.createServer(async (req, res) => {
       if (next.length === threads.length) return sendJson(res, 404, { error: "Thread not found." });
       writeJson(MESSAGES_PATH, next);
       return sendJson(res, 200, { deleted: threadId });
+    }
+
+    // Owner-only Services CRUD (upload, update, delete)
+    if (pathname === "/api/admin/services" && req.method === "GET") {
+      const config = readJson(CONFIG_PATH, {});
+      if (!isAuthorized(req, config)) return sendJson(res, 401, { error: "Invalid admin PIN." });
+      return sendJson(res, 200, { services: getServices() });
+    }
+
+    if (pathname === "/api/admin/services" && req.method === "POST") {
+      const config = readJson(CONFIG_PATH, {});
+      if (!isAuthorized(req, config)) return sendJson(res, 401, { error: "Invalid admin PIN." });
+      const body = await readRequestBody(req);
+      const name = String(body.name || "").trim().slice(0, 90);
+      const category = String(body.category || "Raids").trim().slice(0, 40) || "Raids";
+      const description = String(body.description || "").trim().slice(0, 240);
+      const sea = String(body.sea || "2nd / 3rd Sea").trim().slice(0, 30) || "2nd / 3rd Sea";
+      const baseMin = Number(body.baseMin);
+      const rawMax = body.baseMax === "" || body.baseMax == null ? baseMin : Number(body.baseMax);
+      const baseMax = Number.isFinite(rawMax) && rawMax >= baseMin ? rawMax : baseMin;
+      const gamepassAccepted = Boolean(body.gamepassAccepted);
+
+      if (!name || !Number.isFinite(baseMin) || baseMin <= 0) {
+        return sendJson(res, 400, { error: "Valid service name and Pay First price (> 0) are required." });
+      }
+
+      const list = readJson(SERVICES_PATH, DEFAULT_SERVICES);
+      const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 28) || "service";
+      const service = {
+        id: `${slug}-${crypto.randomBytes(2).toString("hex")}`,
+        name,
+        category,
+        description,
+        baseMin: Math.round(baseMin * 100) / 100,
+        baseMax: Math.round(baseMax * 100) / 100,
+        sea,
+        gamepassAccepted
+      };
+      list.push(service);
+      writeJson(SERVICES_PATH, list);
+      return sendJson(res, 201, { service, services: getServices() });
+    }
+
+    if (pathname.startsWith("/api/admin/services/") && req.method === "PATCH") {
+      const config = readJson(CONFIG_PATH, {});
+      if (!isAuthorized(req, config)) return sendJson(res, 401, { error: "Invalid admin PIN." });
+      const id = decodeURIComponent(pathname.slice("/api/admin/services/".length));
+      const body = await readRequestBody(req);
+      const list = readJson(SERVICES_PATH, DEFAULT_SERVICES);
+      const idx = list.findIndex((s) => s.id === id);
+      if (idx === -1) return sendJson(res, 404, { error: "Service not found." });
+
+      if (typeof body.name === "string" && body.name.trim()) list[idx].name = body.name.trim().slice(0, 90);
+      if (typeof body.category === "string" && body.category.trim()) list[idx].category = body.category.trim().slice(0, 40);
+      if (typeof body.description === "string") list[idx].description = body.description.trim().slice(0, 240);
+      if (typeof body.sea === "string" && body.sea.trim()) list[idx].sea = body.sea.trim().slice(0, 30);
+      if (body.baseMin !== undefined) {
+        const mn = Number(body.baseMin);
+        if (!Number.isFinite(mn) || mn <= 0) return sendJson(res, 400, { error: "Pay First price must be > 0." });
+        list[idx].baseMin = Math.round(mn * 100) / 100;
+      }
+      if (body.baseMax !== undefined) {
+        const mx = body.baseMax === "" || body.baseMax === null ? list[idx].baseMin : Number(body.baseMax);
+        list[idx].baseMax = Number.isFinite(mx) && mx >= list[idx].baseMin ? Math.round(mx * 100) / 100 : list[idx].baseMin;
+      }
+      if (typeof body.gamepassAccepted === "boolean") list[idx].gamepassAccepted = body.gamepassAccepted;
+
+      writeJson(SERVICES_PATH, list);
+      return sendJson(res, 200, { service: list[idx], services: getServices() });
+    }
+
+    if (pathname.startsWith("/api/admin/services/") && req.method === "DELETE") {
+      const config = readJson(CONFIG_PATH, {});
+      if (!isAuthorized(req, config)) return sendJson(res, 401, { error: "Invalid admin PIN." });
+      const id = decodeURIComponent(pathname.slice("/api/admin/services/".length));
+      const list = readJson(SERVICES_PATH, DEFAULT_SERVICES);
+      const next = list.filter((s) => s.id !== id);
+      if (next.length === list.length) return sendJson(res, 404, { error: "Service not found." });
+      writeJson(SERVICES_PATH, next);
+      return sendJson(res, 200, { deleted: id, services: getServices() });
     }
 
     // Owner-only Links & Videos upload/delete

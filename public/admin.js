@@ -1,6 +1,7 @@
 const adminState = {
   pin: sessionStorage.getItem("bf_admin_pin") || "",
   bookings: [],
+  services: [],
   chats: [],
   vouches: [],
   videos: [],
@@ -316,19 +317,100 @@ async function deleteBooking(id) {
   await refreshAll();
 }
 
+function renderAdminServices() {
+  document.getElementById("admin-svc-count").textContent = String(adminState.services.length);
+  const listEl = document.getElementById("admin-services-list");
+  if (adminState.services.length === 0) {
+    listEl.innerHTML = `<div class="cart-empty">No services yet. Upload one on the right!</div>`;
+    return;
+  }
+
+  listEl.innerHTML = "";
+  adminState.services.forEach((svc, idx) => {
+    const card = document.createElement("div");
+    card.className = "booking-card";
+    card.innerHTML = `
+      <div class="booking-card-head">
+        <div>
+          <strong>#${idx + 1} ${escapeHtml(svc.name)}</strong>
+          <span class="cat-tag" style="margin-left:6px;">${escapeHtml(svc.category)}</span>
+          ${svc.gamepassAccepted ? `<span class="gp-tag" style="margin-left:6px;">🎟️ GP</span>` : ""}
+        </div>
+        <span style="font-size:0.82rem; font-weight:700; color:var(--gold);">
+          Pay First: ${formatRange(svc.baseMin, svc.baseMax)} • Pay After: ${formatRange(svc.baseMin * 2, svc.baseMax * 2)}
+        </span>
+      </div>
+      <div style="font-size:0.82rem; color:var(--text-muted); margin-bottom:8px;">
+        ${escapeHtml(svc.sea)} — ${escapeHtml(svc.description || "No description")}
+      </div>
+      <div class="booking-actions">
+        <button type="button" class="btn-sm" data-act="edit">✏️ Edit / Update</button>
+        <button type="button" class="btn-sm danger" data-act="del">Delete</button>
+      </div>
+    `;
+    card.querySelector('[data-act="edit"]').addEventListener("click", () => startEditService(svc));
+    card.querySelector('[data-act="del"]').addEventListener("click", async () => {
+      await apiFetch(`/api/admin/services/${encodeURIComponent(svc.id)}`, { method: "DELETE" });
+      await refreshAll();
+    });
+    listEl.appendChild(card);
+  });
+}
+
+function updateServicePreview() {
+  const mn = Number(document.getElementById("svc-min").value);
+  const rawMx = document.getElementById("svc-max").value;
+  const mx = rawMx === "" ? mn : Number(rawMx);
+  const prev = document.getElementById("svc-after-preview");
+  if (!Number.isFinite(mn) || mn <= 0) {
+    prev.textContent = "Pay After Services (200%) will be: —";
+    return;
+  }
+  const hi = Number.isFinite(mx) && mx >= mn ? mx : mn;
+  prev.textContent = `Pay After Services (200%) will be: ${formatRange(mn * 2, hi * 2)}`;
+}
+
+function startEditService(svc) {
+  document.getElementById("svc-edit-id").value = svc.id;
+  document.getElementById("svc-name").value = svc.name;
+  document.getElementById("svc-category").value = svc.category;
+  document.getElementById("svc-sea").value = svc.sea;
+  document.getElementById("svc-min").value = svc.baseMin;
+  document.getElementById("svc-max").value = svc.baseMax === svc.baseMin ? "" : svc.baseMax;
+  document.getElementById("svc-desc").value = svc.description || "";
+  document.getElementById("svc-gp").checked = Boolean(svc.gamepassAccepted);
+  document.getElementById("svc-form-title").textContent = `Update Service: ${svc.name}`;
+  document.getElementById("svc-submit-btn").textContent = "Save Changes";
+  document.getElementById("svc-cancel-btn").style.display = "inline-flex";
+  updateServicePreview();
+}
+
+function resetServiceForm() {
+  document.getElementById("admin-service-form").reset();
+  document.getElementById("svc-edit-id").value = "";
+  document.getElementById("svc-sea").value = "2nd / 3rd Sea";
+  document.getElementById("svc-form-title").textContent = "Upload New Service";
+  document.getElementById("svc-submit-btn").textContent = "Upload Service";
+  document.getElementById("svc-cancel-btn").style.display = "none";
+  updateServicePreview();
+}
+
 async function refreshAll() {
-  const [bData, cData, vData, cfgData] = await Promise.all([
+  const [bData, sData, cData, vData, cfgData] = await Promise.all([
     apiFetch("/api/bookings"),
+    apiFetch("/api/admin/services"),
     apiFetch("/api/admin/chats"),
     apiFetch("/api/admin/vouches"),
     apiFetch("/api/config")
   ]);
   adminState.bookings = bData.bookings || [];
+  adminState.services = sData.services || [];
   adminState.chats = cData.threads || [];
   adminState.vouches = vData.vouches || [];
   adminState.videos = cfgData.channels?.videos || [];
   updateStats();
   renderBookings();
+  renderAdminServices();
   renderChats();
   renderVouches();
   renderVideos();
@@ -429,6 +511,51 @@ document.getElementById("admin-vouch-form").addEventListener("submit", async (e)
   });
   document.getElementById("admin-vouch-form").reset();
   await refreshAll();
+});
+
+document.getElementById("svc-min").addEventListener("input", updateServicePreview);
+document.getElementById("svc-max").addEventListener("input", updateServicePreview);
+document.getElementById("svc-cancel-btn").addEventListener("click", resetServiceForm);
+
+document.getElementById("admin-service-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const errEl = document.getElementById("svc-error");
+  const okEl = document.getElementById("svc-success");
+  errEl.style.display = "none";
+  okEl.style.display = "none";
+
+  const editId = document.getElementById("svc-edit-id").value;
+  const payload = {
+    name: document.getElementById("svc-name").value,
+    category: document.getElementById("svc-category").value,
+    sea: document.getElementById("svc-sea").value,
+    baseMin: document.getElementById("svc-min").value,
+    baseMax: document.getElementById("svc-max").value,
+    description: document.getElementById("svc-desc").value,
+    gamepassAccepted: document.getElementById("svc-gp").checked
+  };
+
+  try {
+    if (editId) {
+      await apiFetch(`/api/admin/services/${encodeURIComponent(editId)}`, {
+        method: "PATCH",
+        body: JSON.stringify(payload)
+      });
+      okEl.textContent = "Service updated live!";
+    } else {
+      await apiFetch("/api/admin/services", {
+        method: "POST",
+        body: JSON.stringify(payload)
+      });
+      okEl.textContent = "New service uploaded live!";
+    }
+    okEl.style.display = "block";
+    resetServiceForm();
+    await refreshAll();
+  } catch (err) {
+    errEl.textContent = err.message;
+    errEl.style.display = "block";
+  }
 });
 
 document.getElementById("admin-video-form").addEventListener("submit", async (e) => {
