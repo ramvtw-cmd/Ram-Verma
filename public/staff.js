@@ -28,7 +28,8 @@ function formatRange(min, max) {
 }
 
 function statusLabel(status) {
-  if (status === "next_is_you") return "Approved — Next Is You!";
+  if (status === "approved") return "Approved";
+  if (status === "next_is_you") return "Next Is You!";
   return status.replace("_", " ");
 }
 
@@ -145,7 +146,8 @@ function renderStaffBookings() {
       </div>
       <div class="booking-actions">
         <button type="button" class="btn-sm" data-act="claim">🙋 Claim Order</button>
-        <button type="button" class="btn-sm approve-next" data-act="next_is_you">✅ Approve — Next Is You!</button>
+        <button type="button" class="btn-sm approve-btn" data-act="approved">✅ Approve</button>
+        <button type="button" class="btn-sm approve-next" data-act="next_is_you">🔔 Next Is You!</button>
         <button type="button" class="btn-sm" data-act="in_progress">Start Order</button>
         <button type="button" class="btn-sm" data-act="completed">Mark Completed</button>
         <button type="button" class="btn-sm" data-act="copy">Copy Roblox/Discord</button>
@@ -159,11 +161,18 @@ function renderStaffBookings() {
     card.querySelector('[data-act="claim"]').addEventListener("click", () =>
       patchBooking(b.id, { assignedTo: staffState.name })
     );
+    card.querySelector('[data-act="approved"]').addEventListener("click", () =>
+      patchBooking(b.id, {
+        assignedTo: b.assignedTo || staffState.name,
+        status: "approved",
+        ownerNotes: noteInput.value.trim() || `Approved by ${staffState.name}! You are in the queue.`
+      })
+    );
     card.querySelector('[data-act="next_is_you"]').addEventListener("click", () =>
       patchBooking(b.id, {
         assignedTo: b.assignedTo || staffState.name,
         status: "next_is_you",
-        ownerNotes: noteInput.value.trim() || `Approved by ${staffState.name}! Next is you — get ready!`
+        ownerNotes: noteInput.value.trim() || `Next is you (with ${staffState.name}) — get ready!`
       })
     );
     card.querySelector('[data-act="in_progress"]').addEventListener("click", () =>

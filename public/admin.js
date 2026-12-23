@@ -30,7 +30,8 @@ function formatRange(min, max) {
 }
 
 function statusLabel(status) {
-  if (status === "next_is_you") return "Approved — Next Is You!";
+  if (status === "approved") return "Approved";
+  if (status === "next_is_you") return "Next Is You!";
   return status.replace("_", " ");
 }
 
@@ -51,7 +52,7 @@ async function apiFetch(url, options = {}) {
 function updateStats() {
   document.getElementById("stat-pending").textContent = adminState.bookings.filter((b) => b.status === "pending").length;
   document.getElementById("stat-progress").textContent = adminState.bookings.filter(
-    (b) => b.status === "next_is_you" || b.status === "in_progress"
+    (b) => b.status === "approved" || b.status === "next_is_you" || b.status === "in_progress"
   ).length;
   document.getElementById("stat-chats").textContent = adminState.chats.length;
   document.getElementById("stat-vouches").textContent = adminState.vouches.filter((v) => v.approved !== false).length;
@@ -131,7 +132,8 @@ function renderBookings() {
         <button type="button" class="btn-sm" data-act="save_note">Save Msg</button>
       </div>
       <div class="booking-actions">
-        <button type="button" class="btn-sm approve-next" data-act="next_is_you">✅ Approve — Next Is You!</button>
+        <button type="button" class="btn-sm approve-btn" data-act="approved">✅ Approve</button>
+        <button type="button" class="btn-sm approve-next" data-act="next_is_you">🔔 Next Is You!</button>
         <button type="button" class="btn-sm" data-act="in_progress">Start Order</button>
         <button type="button" class="btn-sm" data-act="completed">Mark Completed</button>
         <button type="button" class="btn-sm" data-act="cancelled">Cancel</button>
@@ -144,10 +146,16 @@ function renderBookings() {
     card.querySelector('[data-act="save_note"]').addEventListener("click", () =>
       updateBooking(b.id, { ownerNotes: noteInput.value })
     );
+    card.querySelector('[data-act="approved"]').addEventListener("click", () =>
+      updateBooking(b.id, {
+        status: "approved",
+        ownerNotes: noteInput.value.trim() || "Order approved! You are in the queue."
+      })
+    );
     card.querySelector('[data-act="next_is_you"]').addEventListener("click", () =>
       updateBooking(b.id, {
         status: "next_is_you",
-        ownerNotes: noteInput.value.trim() || "Approved! Next is you — get ready!"
+        ownerNotes: noteInput.value.trim() || "Next is you — get ready!"
       })
     );
     card.querySelector('[data-act="in_progress"]').addEventListener("click", () =>

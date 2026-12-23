@@ -540,11 +540,12 @@ async function loadChatThread() {
 }
 
 function formatOrderStatusLabel(status) {
-  if (status === "next_is_you") return "Approved — Next Is You! 🎉";
+  if (status === "approved") return "Approved (In Queue) ✅";
+  if (status === "next_is_you") return "Next Is You! 🔔";
   if (status === "in_progress") return "In Progress";
   if (status === "completed") return "Completed";
   if (status === "cancelled") return "Cancelled";
-  return "Pending Owner Approval";
+  return "Pending Approval";
 }
 
 async function loadProgress(searchOverride) {

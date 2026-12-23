@@ -985,6 +985,12 @@ textarea {
   color: var(--gold);
 }
 
+.status-approved {
+  background: #e0f2fe;
+  color: #0369a1;
+  border: 1px solid #bae6fd;
+}
+
 .status-next_is_you {
   background: #dcfce7;
   color: #15803d;
@@ -1165,6 +1171,12 @@ textarea {
 .btn-sm:hover {
   border-color: var(--cyan);
   background: var(--cyan-soft);
+}
+
+.btn-sm.approve-btn {
+  background: #e0f2fe;
+  border-color: #7dd3fc;
+  color: #0369a1;
 }
 
 .btn-sm.approve-next {

@@ -538,7 +538,7 @@ const server = http.createServer(async (req, res) => {
       const bookings = readJson(BOOKINGS_PATH, []);
       const idx = bookings.findIndex((b) => b.id === id);
       if (idx === -1) return sendJson(res, 404, { error: "Booking not found." });
-      const allowedStatuses = new Set(["pending", "next_is_you", "in_progress", "completed", "cancelled"]);
+      const allowedStatuses = new Set(["pending", "approved", "next_is_you", "in_progress", "completed", "cancelled"]);
       if (body.status && allowedStatuses.has(body.status)) bookings[idx].status = body.status;
       if (typeof body.ownerNotes === "string") bookings[idx].ownerNotes = body.ownerNotes.slice(0, 500);
       if (typeof body.assignedTo === "string") bookings[idx].assignedTo = body.assignedTo.trim().slice(0, 50);
