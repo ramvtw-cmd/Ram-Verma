@@ -733,20 +733,23 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, { deleted: threadId });
     }
 
-    // Owner-only Videos upload/delete
+    // Owner-only Links & Videos upload/delete
     if (pathname === "/api/admin/videos" && req.method === "POST") {
       const config = readJson(CONFIG_PATH, {});
       if (!isAuthorized(req, config)) return sendJson(res, 401, { error: "Invalid admin PIN." });
       const body = await readRequestBody(req);
+      const allowedTypes = new Set(["roblox", "channel", "video"]);
+      const type = allowedTypes.has(body.type) ? body.type : "video";
       const title = String(body.title || "").trim().slice(0, 100);
       const url = String(body.url || "").trim().slice(0, 300);
       if (!title || !/^https?:\/\//i.test(url)) {
-        return sendJson(res, 400, { error: "Valid video title and http(s) URL are required." });
+        return sendJson(res, 400, { error: "Valid title and http(s) URL are required." });
       }
       if (!config.channels) config.channels = defaultChannels();
       if (!Array.isArray(config.channels.videos)) config.channels.videos = [];
       const video = {
         id: "VID-" + crypto.randomBytes(3).toString("hex").toUpperCase(),
+        type,
         title,
         url,
         addedAt: new Date().toISOString()

@@ -454,20 +454,28 @@ function renderChannels(channels = {}) {
 
   const videos = Array.isArray(channels.videos) ? channels.videos : [];
   if (videos.length === 0) {
-    videoGrid.innerHTML = `<div class="cart-empty" style="grid-column: 1 / -1;">No videos uploaded by the owner yet.</div>`;
+    videoGrid.innerHTML = `<div class="cart-empty" style="grid-column: 1 / -1;">No links or videos uploaded by the owner yet.</div>`;
     return;
   }
 
   videoGrid.innerHTML = "";
   for (const vid of videos) {
+    const type = vid.type || "video";
+    const meta =
+      type === "roblox"
+        ? { icon: "🎮", label: "Roblox User", btn: "Open Profile →" }
+        : type === "channel"
+          ? { icon: "📺", label: "Channel", btn: "Open Channel →" }
+          : { icon: "🎬", label: "Video", btn: "Watch →" };
     const vcard = document.createElement("div");
     vcard.className = "video-card";
     vcard.innerHTML = `
       <div>
-        <strong style="display:block;">🎬 ${escapeHtml(vid.title)}</strong>
+        <span class="cat-tag" style="margin-bottom:4px; display:inline-block;">${meta.icon} ${meta.label}</span>
+        <strong style="display:block;">${escapeHtml(vid.title)}</strong>
         <span style="font-size:0.76rem; color:var(--text-muted);">Uploaded ${escapeHtml(new Date(vid.addedAt).toLocaleDateString())}</span>
       </div>
-      <a class="btn-primary" href="${escapeHtml(vid.url)}" target="_blank" rel="noopener noreferrer">Watch →</a>
+      <a class="btn-primary" href="${escapeHtml(vid.url)}" target="_blank" rel="noopener noreferrer">${meta.btn}</a>
     `;
     videoGrid.appendChild(vcard);
   }

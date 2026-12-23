@@ -266,19 +266,29 @@ function renderVouches() {
   }
 }
 
+function linkTypeMeta(type) {
+  if (type === "roblox") return { icon: "🎮", label: "Roblox User Link" };
+  if (type === "channel") return { icon: "📺", label: "Channel Link" };
+  return { icon: "🎬", label: "New Video" };
+}
+
 function renderVideos() {
   const listEl = document.getElementById("admin-videos-list");
   if (adminState.videos.length === 0) {
-    listEl.innerHTML = `<div class="cart-empty">No videos uploaded yet. Add one on the right!</div>`;
+    listEl.innerHTML = `<div class="cart-empty">No links or videos uploaded yet. Add one on the right!</div>`;
     return;
   }
   listEl.innerHTML = "";
   for (const vid of adminState.videos) {
+    const meta = linkTypeMeta(vid.type);
     const card = document.createElement("div");
     card.className = "booking-card";
     card.innerHTML = `
       <div class="booking-card-head">
-        <strong>🎬 ${escapeHtml(vid.title)}</strong>
+        <div>
+          <span class="cat-tag" style="margin-right:6px;">${meta.icon} ${meta.label}</span>
+          <strong>${escapeHtml(vid.title)}</strong>
+        </div>
         <button type="button" class="btn-sm danger">Delete</button>
       </div>
       <div style="font-size:0.82rem; word-break:break-all;">
@@ -426,6 +436,7 @@ document.getElementById("admin-video-form").addEventListener("submit", async (e)
   await apiFetch("/api/admin/videos", {
     method: "POST",
     body: JSON.stringify({
+      type: document.getElementById("vid-type").value,
       title: document.getElementById("vid-title").value,
       url: document.getElementById("vid-url").value
     })

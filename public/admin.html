@@ -156,21 +156,29 @@
         <section class="section-panel" id="tab-channel">
           <div class="two-col">
             <div class="panel-box">
-              <h2 style="margin: 0 0 12px; font-size: 1rem;">Uploaded Videos</h2>
+              <h2 style="margin: 0 0 12px; font-size: 1rem;">Uploaded Links &amp; Videos</h2>
               <div id="admin-videos-list"></div>
             </div>
             <div class="panel-box">
-              <h2 style="margin: 0 0 10px; font-size: 1rem;">Upload New Video Link</h2>
+              <h2 style="margin: 0 0 10px; font-size: 1rem;">Upload New Link</h2>
               <form id="admin-video-form">
                 <div class="form-group">
-                  <label for="vid-title">Video Title *</label>
-                  <input id="vid-title" class="form-control" type="text" required placeholder="e.g. Solo Dough King Carry Proof" />
+                  <label for="vid-type">Link Type *</label>
+                  <select id="vid-type" class="form-control" required>
+                    <option value="roblox">🎮 Roblox User Link</option>
+                    <option value="channel">📺 Channel Link (YouTube / Discord / TikTok)</option>
+                    <option value="video">🎬 New Video</option>
+                  </select>
                 </div>
                 <div class="form-group">
-                  <label for="vid-url">Video URL *</label>
-                  <input id="vid-url" class="form-control" type="url" required placeholder="https://youtu.be/..." />
+                  <label for="vid-title">Title / Name *</label>
+                  <input id="vid-title" class="form-control" type="text" required placeholder="e.g. My Roblox Profile or Dough King Carry" />
                 </div>
-                <button type="submit" class="btn-primary submit-btn">Upload Video</button>
+                <div class="form-group">
+                  <label for="vid-url">Link URL *</label>
+                  <input id="vid-url" class="form-control" type="url" required placeholder="https://www.roblox.com/users/..." />
+                </div>
+                <button type="submit" class="btn-primary submit-btn">Upload Link</button>
               </form>
             </div>
           </div>
