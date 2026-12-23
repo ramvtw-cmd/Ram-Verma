@@ -2,6 +2,7 @@ const adminState = {
   pin: sessionStorage.getItem("bf_admin_pin") || "",
   bookings: [],
   services: [],
+  staffAccounts: [],
   chats: [],
   vouches: [],
   videos: [],
@@ -406,22 +407,68 @@ function resetServiceForm() {
   updateServicePreview();
 }
 
+function renderStaffAccounts() {
+  document.getElementById("admin-staff-count").textContent = String(adminState.staffAccounts.length);
+  const listEl = document.getElementById("admin-staff-list");
+  if (adminState.staffAccounts.length === 0) {
+    listEl.innerHTML = `<div class="cart-empty">No individual staff accounts added yet. Add a Staff Username &amp; PIN on the right!</div>`;
+    return;
+  }
+  listEl.innerHTML = "";
+  for (const s of adminState.staffAccounts) {
+    const card = document.createElement("div");
+    card.className = "booking-card";
+    card.innerHTML = `
+      <div class="booking-card-head">
+        <div>
+          <strong>👤 ${escapeHtml(s.username)}</strong>
+          <span style="font-size:0.8rem; color:var(--text-muted); margin-left:8px;">
+            Added ${escapeHtml(new Date(s.createdAt).toLocaleDateString())}
+          </span>
+        </div>
+        <span class="val-pill val-first">PIN: ${escapeHtml(s.pin)}</span>
+      </div>
+      <div class="booking-actions">
+        <button type="button" class="btn-sm" data-act="copy">Copy Login Info</button>
+        <button type="button" class="btn-sm danger" data-act="del">Remove Staff</button>
+      </div>
+    `;
+    card.querySelector('[data-act="copy"]').addEventListener("click", async (e) => {
+      await navigator.clipboard.writeText(
+        `Staff Link: ${window.location.origin}/staff | Username: ${s.username} | PIN: ${s.pin}`
+      );
+      e.target.textContent = "Copied!";
+      setTimeout(() => {
+        e.target.textContent = "Copy Login Info";
+      }, 1400);
+    });
+    card.querySelector('[data-act="del"]').addEventListener("click", async () => {
+      await apiFetch(`/api/admin/staff/${encodeURIComponent(s.id)}`, { method: "DELETE" });
+      await refreshAll();
+    });
+    listEl.appendChild(card);
+  }
+}
+
 async function refreshAll() {
-  const [bData, sData, cData, vData, cfgData] = await Promise.all([
+  const [bData, sData, stData, cData, vData, cfgData] = await Promise.all([
     apiFetch("/api/bookings"),
     apiFetch("/api/admin/services"),
+    apiFetch("/api/admin/staff"),
     apiFetch("/api/admin/chats"),
     apiFetch("/api/admin/vouches"),
     apiFetch("/api/config")
   ]);
   adminState.bookings = bData.bookings || [];
   adminState.services = sData.services || [];
+  adminState.staffAccounts = stData.staffAccounts || [];
   adminState.chats = cData.threads || [];
   adminState.vouches = vData.vouches || [];
   adminState.videos = cfgData.channels?.videos || [];
   updateStats();
   renderBookings();
   renderAdminServices();
+  renderStaffAccounts();
   renderChats();
   renderVouches();
   renderVideos();
@@ -618,6 +665,39 @@ document.getElementById("settings-form").addEventListener("submit", async (e) =>
   } catch (err) {
     msgEl.style.color = "var(--red)";
     msgEl.textContent = err.message;
+  }
+});
+
+document.getElementById("copy-staff-link-top-btn").addEventListener("click", async (e) => {
+  const url = `${window.location.origin}/staff`;
+  await navigator.clipboard.writeText(url);
+  e.target.textContent = `Copied: ${url}`;
+  setTimeout(() => {
+    e.target.textContent = "📋 Copy /staff Link";
+  }, 1800);
+});
+
+document.getElementById("admin-staff-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const errEl = document.getElementById("stf-error");
+  const okEl = document.getElementById("stf-success");
+  errEl.style.display = "none";
+  okEl.style.display = "none";
+  try {
+    await apiFetch("/api/admin/staff", {
+      method: "POST",
+      body: JSON.stringify({
+        username: document.getElementById("stf-username").value,
+        pin: document.getElementById("stf-pin").value
+      })
+    });
+    document.getElementById("admin-staff-form").reset();
+    okEl.textContent = "Staff account added!";
+    okEl.style.display = "block";
+    await refreshAll();
+  } catch (err) {
+    errEl.textContent = err.message;
+    errEl.style.display = "block";
   }
 });
 

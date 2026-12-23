@@ -181,6 +181,7 @@ function ensureDataFiles() {
           shopStatus: "open",
           adminPin: "1234",
           staffPin: "5678",
+          staffAccounts: [],
           discordWebhookUrl: "",
           notice: "0-Vouch Starter Rates! Pay First (100%) or Pay After Service (200%).",
           channels: defaultChannels()
@@ -262,19 +263,37 @@ function isAuthorized(req, config) {
   return typeof pin === "string" && pin === String(expectedPin);
 }
 
-function getAuthRole(req, config) {
-  if (isAuthorized(req, config)) return "owner";
-  const staffHeader = req.headers["x-staff-pin"];
-  const expectedStaff =
-    process.env.STAFF_PIN !== undefined
-      ? process.env.STAFF_PIN
-      : config.staffPin !== undefined
-        ? config.staffPin
-        : "5678";
-  if (expectedStaff && typeof staffHeader === "string" && staffHeader === String(expectedStaff)) {
-    return "staff";
+function getAuthInfo(req, config) {
+  if (isAuthorized(req, config)) return { role: "owner", staffUser: "Owner" };
+  const staffPin = req.headers["x-staff-pin"];
+  const staffUser = String(req.headers["x-staff-user"] || "").trim();
+  const accounts = Array.isArray(config.staffAccounts) ? config.staffAccounts : [];
+
+  if (typeof staffPin === "string" && staffPin && staffUser) {
+    const matched = accounts.find(
+      (a) => a.username.toLowerCase() === staffUser.toLowerCase() && String(a.pin) === staffPin
+    );
+    if (matched) {
+      return { role: "staff", staffUser: matched.username };
+    }
+    if (accounts.length === 0) {
+      const fallbackPin =
+        process.env.STAFF_PIN !== undefined
+          ? process.env.STAFF_PIN
+          : config.staffPin !== undefined
+            ? config.staffPin
+            : "5678";
+      if (fallbackPin && staffPin === String(fallbackPin)) {
+        return { role: "staff", staffUser };
+      }
+    }
   }
   return null;
+}
+
+function getAuthRole(req, config) {
+  const info = getAuthInfo(req, config);
+  return info ? info.role : null;
 }
 
 function getWebhookUrl(config) {
@@ -531,8 +550,8 @@ const server = http.createServer(async (req, res) => {
 
     if (pathname.startsWith("/api/bookings/") && req.method === "PATCH") {
       const config = readJson(CONFIG_PATH, {});
-      const role = getAuthRole(req, config);
-      if (!role) return sendJson(res, 401, { error: "Invalid PIN." });
+      const auth = getAuthInfo(req, config);
+      if (!auth) return sendJson(res, 401, { error: "Invalid username or PIN." });
       const id = decodeURIComponent(pathname.slice("/api/bookings/".length));
       const body = await readRequestBody(req);
       const bookings = readJson(BOOKINGS_PATH, []);
@@ -541,7 +560,11 @@ const server = http.createServer(async (req, res) => {
       const allowedStatuses = new Set(["pending", "approved", "next_is_you", "in_progress", "completed", "cancelled"]);
       if (body.status && allowedStatuses.has(body.status)) bookings[idx].status = body.status;
       if (typeof body.ownerNotes === "string") bookings[idx].ownerNotes = body.ownerNotes.slice(0, 500);
-      if (typeof body.assignedTo === "string") bookings[idx].assignedTo = body.assignedTo.trim().slice(0, 50);
+      if (auth.role === "staff" && body.assignedTo !== undefined) {
+        bookings[idx].assignedTo = auth.staffUser;
+      } else if (typeof body.assignedTo === "string") {
+        bookings[idx].assignedTo = body.assignedTo.trim().slice(0, 50);
+      }
       writeJson(BOOKINGS_PATH, bookings);
       return sendJson(res, 200, { booking: bookings[idx] });
     }
@@ -725,8 +748,8 @@ const server = http.createServer(async (req, res) => {
 
     if (pathname.startsWith("/api/admin/chats/") && pathname.endsWith("/reply") && req.method === "POST") {
       const config = readJson(CONFIG_PATH, {});
-      const role = getAuthRole(req, config);
-      if (!role) return sendJson(res, 401, { error: "Invalid PIN." });
+      const auth = getAuthInfo(req, config);
+      if (!auth) return sendJson(res, 401, { error: "Invalid username or PIN." });
       const threadId = decodeURIComponent(pathname.slice("/api/admin/chats/".length, -"/reply".length));
       const body = await readRequestBody(req);
       const text = String(body.text || "").trim().slice(0, 600);
@@ -736,8 +759,7 @@ const server = http.createServer(async (req, res) => {
       const thread = threads.find((t) => t.threadId === threadId);
       if (!thread) return sendJson(res, 404, { error: "Chat thread not found." });
 
-      const staffName = String(body.staffName || "").trim().slice(0, 40);
-      const senderLabel = role === "owner" ? "Owner" : (staffName ? `Staff (${staffName})` : "Staff");
+      const senderLabel = auth.role === "owner" ? "Owner" : `Staff (${auth.staffUser})`;
 
       const now = new Date().toISOString();
       thread.messages.push({
@@ -763,6 +785,49 @@ const server = http.createServer(async (req, res) => {
       if (next.length === threads.length) return sendJson(res, 404, { error: "Thread not found." });
       writeJson(MESSAGES_PATH, next);
       return sendJson(res, 200, { deleted: threadId });
+    }
+
+    // Owner-only Staff accounts management (username + PIN)
+    if (pathname === "/api/admin/staff" && req.method === "GET") {
+      const config = readJson(CONFIG_PATH, {});
+      if (!isAuthorized(req, config)) return sendJson(res, 401, { error: "Invalid admin PIN." });
+      return sendJson(res, 200, { staffAccounts: Array.isArray(config.staffAccounts) ? config.staffAccounts : [] });
+    }
+
+    if (pathname === "/api/admin/staff" && req.method === "POST") {
+      const config = readJson(CONFIG_PATH, {});
+      if (!isAuthorized(req, config)) return sendJson(res, 401, { error: "Invalid admin PIN." });
+      const body = await readRequestBody(req);
+      const username = String(body.username || "").trim().slice(0, 40);
+      const pin = String(body.pin || "").trim().slice(0, 30);
+      if (!username || pin.length < 4) {
+        return sendJson(res, 400, { error: "Staff username and PIN (at least 4 characters) are required." });
+      }
+      if (!Array.isArray(config.staffAccounts)) config.staffAccounts = [];
+      if (config.staffAccounts.some((a) => a.username.toLowerCase() === username.toLowerCase())) {
+        return sendJson(res, 400, { error: "A staff member with that username already exists." });
+      }
+      const staff = {
+        id: "STF-" + crypto.randomBytes(3).toString("hex").toUpperCase(),
+        username,
+        pin,
+        createdAt: new Date().toISOString()
+      };
+      config.staffAccounts.unshift(staff);
+      writeJson(CONFIG_PATH, config);
+      return sendJson(res, 201, { staff, staffAccounts: config.staffAccounts });
+    }
+
+    if (pathname.startsWith("/api/admin/staff/") && req.method === "DELETE") {
+      const config = readJson(CONFIG_PATH, {});
+      if (!isAuthorized(req, config)) return sendJson(res, 401, { error: "Invalid admin PIN." });
+      const id = decodeURIComponent(pathname.slice("/api/admin/staff/".length));
+      if (!Array.isArray(config.staffAccounts)) config.staffAccounts = [];
+      const next = config.staffAccounts.filter((a) => a.id !== id);
+      if (next.length === config.staffAccounts.length) return sendJson(res, 404, { error: "Staff member not found." });
+      config.staffAccounts = next;
+      writeJson(CONFIG_PATH, config);
+      return sendJson(res, 200, { deleted: id, staffAccounts: next });
     }
 
     // Owner-only Services CRUD (upload, update, delete)

@@ -39,6 +39,7 @@ async function staffFetch(url, options = {}) {
     headers: {
       "Content-Type": "application/json",
       "x-staff-pin": staffState.pin,
+      "x-staff-user": staffState.name,
       ...(options.headers || {})
     }
   });
