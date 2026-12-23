@@ -592,6 +592,7 @@ async function loadProgress(searchOverride) {
       <ul style="margin: 4px 0 8px; padding-left: 18px; font-size:0.86rem;">${itemsHtml}</ul>
       <div style="font-size:0.82rem; color:var(--text-muted);">
         Total: <strong style="color:var(--gold);">${formatRange(o.totalMin, o.totalMax)}</strong> • Offering: <strong>${escapeHtml(o.fruitsOffered || "—")}</strong>
+        ${o.assignedTo ? ` • Handled by: <strong>${escapeHtml(o.assignedTo)}</strong>` : ""}
       </div>
       ${
         o.ownerNotes

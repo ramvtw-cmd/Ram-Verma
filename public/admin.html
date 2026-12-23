@@ -308,8 +308,21 @@
               <hr style="border:none; border-top:1px solid var(--border); margin:14px 0;" />
 
               <div class="form-group">
-                <label for="cfg-new-pin">Change Admin PIN (optional, min 4 chars)</label>
+                <label for="cfg-new-pin">Change Owner Admin PIN (optional, min 4 chars)</label>
                 <input id="cfg-new-pin" type="password" class="form-control" placeholder="Leave blank to keep current" />
+              </div>
+
+              <hr style="border:none; border-top:1px solid var(--border); margin:14px 0;" />
+              <h3 style="margin: 0 0 8px; font-size: 0.95rem;">Hired Staff / Carrier Access (/staff)</h3>
+              <p style="margin: 0 0 10px; font-size: 0.78rem; color: var(--text-muted);">
+                Share your <strong>/staff</strong> link and Staff PIN with hired helpers so they can view &amp; claim orders without seeing Settings or Prices.
+              </p>
+              <div class="form-group">
+                <label for="cfg-staff-pin">Staff PIN (leave blank to disable staff login)</label>
+                <input id="cfg-staff-pin" type="text" class="form-control" placeholder="e.g. 5678" />
+              </div>
+              <div style="margin-bottom: 12px;">
+                <button type="button" class="btn-sm" id="copy-staff-link-btn">📋 Copy /staff Link</button>
               </div>
               <div id="settings-msg" style="font-size: 0.82rem; margin-bottom: 10px;"></div>
               <div style="display: flex; gap: 8px;">

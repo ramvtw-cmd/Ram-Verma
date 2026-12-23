@@ -97,7 +97,10 @@ function renderBookings() {
             ${escapeHtml(new Date(b.createdAt).toLocaleString())}
           </span>
         </div>
-        <span class="status-badge status-${escapeHtml(b.status)}">${escapeHtml(statusLabel(b.status))}</span>
+        <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+          ${b.assignedTo ? `<span class="val-pill val-first">Handled by: ${escapeHtml(b.assignedTo)}</span>` : ""}
+          <span class="status-badge status-${escapeHtml(b.status)}">${escapeHtml(statusLabel(b.status))}</span>
+        </div>
       </div>
       <div class="booking-details-grid">
         <div><span>Roblox Username</span><strong>${escapeHtml(b.robloxUsername)}</strong></div>
@@ -422,6 +425,7 @@ async function loadSettings() {
   document.getElementById("cfg-shop-status").value = cfg.shopStatus || "open";
   document.getElementById("cfg-notice").value = cfg.notice || "";
   document.getElementById("cfg-webhook").value = cfg.discordWebhookUrl || "";
+  document.getElementById("cfg-staff-pin").value = cfg.staffPin ?? "";
   const ch = cfg.channels || {};
   document.getElementById("cfg-ch-desc").value = ch.description || "";
   document.getElementById("cfg-ch-youtube").value = ch.youtubeUrl || "";
@@ -585,6 +589,7 @@ document.getElementById("settings-form").addEventListener("submit", async (e) =>
         shopStatus: document.getElementById("cfg-shop-status").value,
         notice: document.getElementById("cfg-notice").value,
         discordWebhookUrl: document.getElementById("cfg-webhook").value,
+        staffPin: document.getElementById("cfg-staff-pin").value,
         channels: {
           description: document.getElementById("cfg-ch-desc").value,
           youtubeUrl: document.getElementById("cfg-ch-youtube").value,
@@ -606,6 +611,15 @@ document.getElementById("settings-form").addEventListener("submit", async (e) =>
     msgEl.style.color = "var(--red)";
     msgEl.textContent = err.message;
   }
+});
+
+document.getElementById("copy-staff-link-btn").addEventListener("click", async (e) => {
+  const url = `${window.location.origin}/staff`;
+  await navigator.clipboard.writeText(url);
+  e.target.textContent = `Copied: ${url}`;
+  setTimeout(() => {
+    e.target.textContent = "📋 Copy /staff Link";
+  }, 1800);
 });
 
 document.getElementById("test-webhook-btn").addEventListener("click", async () => {

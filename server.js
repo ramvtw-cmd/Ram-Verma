@@ -180,6 +180,7 @@ function ensureDataFiles() {
           shopName: "Blox Fruits Carry & Spawn Services",
           shopStatus: "open",
           adminPin: "1234",
+          staffPin: "5678",
           discordWebhookUrl: "",
           notice: "0-Vouch Starter Rates! Pay First (100%) or Pay After Service (200%).",
           channels: defaultChannels()
@@ -261,6 +262,16 @@ function isAuthorized(req, config) {
   return typeof pin === "string" && pin === String(expectedPin);
 }
 
+function getAuthRole(req, config) {
+  if (isAuthorized(req, config)) return "owner";
+  const staffHeader = req.headers["x-staff-pin"];
+  const expectedStaff = process.env.STAFF_PIN || config.staffPin || "";
+  if (expectedStaff && typeof staffHeader === "string" && staffHeader === String(expectedStaff)) {
+    return "staff";
+  }
+  return null;
+}
+
 function getWebhookUrl(config) {
   return process.env.DISCORD_WEBHOOK_URL || config.discordWebhookUrl || "";
 }
@@ -330,6 +341,7 @@ async function sendDiscordChatAlert(webhookUrl, thread, msg) {
 function serveStatic(req, res, pathname) {
   let target = pathname === "/" ? "/index.html" : pathname;
   if (target === "/admin" || target === "/owner") target = "/admin.html";
+  if (target === "/staff") target = "/staff.html";
 
   const safePath = path.normalize(target).replace(/^(\.\.[/\\])+/, "");
   const fullPath = path.join(PUBLIC_DIR, safePath);
@@ -409,6 +421,7 @@ const server = http.createServer(async (req, res) => {
           selectedPaymentValue: b.selectedPaymentValue || 0,
           fruitsOffered: b.fruitsOffered,
           items: b.items.map((i) => ({ name: i.name, quantity: i.quantity, lineMin: i.lineMin, lineMax: i.lineMax })),
+          assignedTo: b.assignedTo || "",
           ownerNotes: b.ownerNotes || ""
         }));
 
@@ -492,6 +505,7 @@ const server = http.createServer(async (req, res) => {
         totalMax: Math.round(totalMax * 100) / 100,
         fruitsOffered,
         notes,
+        assignedTo: "",
         ownerNotes: ""
       };
 
@@ -503,16 +517,17 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 201, { booking, webhookSent: webhookResult.sent });
     }
 
-    // Admin Bookings
+    // Owner & Staff Bookings (list & update; delete stays owner-only)
     if (pathname === "/api/bookings" && req.method === "GET") {
       const config = readJson(CONFIG_PATH, {});
-      if (!isAuthorized(req, config)) return sendJson(res, 401, { error: "Invalid admin PIN." });
+      if (!getAuthRole(req, config)) return sendJson(res, 401, { error: "Invalid PIN." });
       return sendJson(res, 200, { bookings: readJson(BOOKINGS_PATH, []) });
     }
 
     if (pathname.startsWith("/api/bookings/") && req.method === "PATCH") {
       const config = readJson(CONFIG_PATH, {});
-      if (!isAuthorized(req, config)) return sendJson(res, 401, { error: "Invalid admin PIN." });
+      const role = getAuthRole(req, config);
+      if (!role) return sendJson(res, 401, { error: "Invalid PIN." });
       const id = decodeURIComponent(pathname.slice("/api/bookings/".length));
       const body = await readRequestBody(req);
       const bookings = readJson(BOOKINGS_PATH, []);
@@ -521,6 +536,7 @@ const server = http.createServer(async (req, res) => {
       const allowedStatuses = new Set(["pending", "next_is_you", "in_progress", "completed", "cancelled"]);
       if (body.status && allowedStatuses.has(body.status)) bookings[idx].status = body.status;
       if (typeof body.ownerNotes === "string") bookings[idx].ownerNotes = body.ownerNotes.slice(0, 500);
+      if (typeof body.assignedTo === "string") bookings[idx].assignedTo = body.assignedTo.trim().slice(0, 50);
       writeJson(BOOKINGS_PATH, bookings);
       return sendJson(res, 200, { booking: bookings[idx] });
     }
@@ -698,13 +714,14 @@ const server = http.createServer(async (req, res) => {
 
     if (pathname === "/api/admin/chats" && req.method === "GET") {
       const config = readJson(CONFIG_PATH, {});
-      if (!isAuthorized(req, config)) return sendJson(res, 401, { error: "Invalid admin PIN." });
+      if (!getAuthRole(req, config)) return sendJson(res, 401, { error: "Invalid PIN." });
       return sendJson(res, 200, { threads: readJson(MESSAGES_PATH, []) });
     }
 
     if (pathname.startsWith("/api/admin/chats/") && pathname.endsWith("/reply") && req.method === "POST") {
       const config = readJson(CONFIG_PATH, {});
-      if (!isAuthorized(req, config)) return sendJson(res, 401, { error: "Invalid admin PIN." });
+      const role = getAuthRole(req, config);
+      if (!role) return sendJson(res, 401, { error: "Invalid PIN." });
       const threadId = decodeURIComponent(pathname.slice("/api/admin/chats/".length, -"/reply".length));
       const body = await readRequestBody(req);
       const text = String(body.text || "").trim().slice(0, 600);
@@ -714,11 +731,14 @@ const server = http.createServer(async (req, res) => {
       const thread = threads.find((t) => t.threadId === threadId);
       if (!thread) return sendJson(res, 404, { error: "Chat thread not found." });
 
+      const staffName = String(body.staffName || "").trim().slice(0, 40);
+      const senderLabel = role === "owner" ? "Owner" : (staffName ? `Staff (${staffName})` : "Staff");
+
       const now = new Date().toISOString();
       thread.messages.push({
         id: "M-" + crypto.randomBytes(3).toString("hex").toUpperCase(),
         sender: "owner",
-        senderName: "Owner",
+        senderName: senderLabel,
         text,
         createdAt: now
       });
@@ -871,6 +891,7 @@ const server = http.createServer(async (req, res) => {
         shopName: config.shopName,
         shopStatus: config.shopStatus,
         notice: config.notice,
+        staffPin: config.staffPin ?? "5678",
         discordWebhookUrl: config.discordWebhookUrl || "",
         channels
       });
@@ -895,6 +916,9 @@ const server = http.createServer(async (req, res) => {
       if (typeof body.newAdminPin === "string" && body.newAdminPin.trim().length >= 4) {
         config.adminPin = body.newAdminPin.trim().slice(0, 30);
       }
+      if (typeof body.staffPin === "string") {
+        config.staffPin = body.staffPin.trim().slice(0, 30);
+      }
       if (body.channels && typeof body.channels === "object") {
         const existingVideos = Array.isArray(config.channels?.videos) ? config.channels.videos : [];
         config.channels = {
@@ -913,6 +937,7 @@ const server = http.createServer(async (req, res) => {
         shopStatus: config.shopStatus,
         notice: config.notice,
         discordWebhookUrl: config.discordWebhookUrl,
+        staffPin: config.staffPin ?? "5678",
         channels: config.channels
       });
     }
@@ -950,4 +975,5 @@ const server = http.createServer(async (req, res) => {
 server.listen(PORT, "0.0.0.0", () => {
   console.log(`Blox Fruits Services running at http://localhost:${PORT}`);
   console.log(`Owner Dashboard available at http://localhost:${PORT}/owner`);
+  console.log(`Staff Panel available at http://localhost:${PORT}/staff`);
 });
