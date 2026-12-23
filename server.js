@@ -2,6 +2,7 @@ const http = require("http");
 const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
+const { Pool } = require("pg");
 
 const PORT = process.env.PORT || 3000;
 const DATA_DIR = path.join(__dirname, "data");
@@ -197,12 +198,81 @@ function ensureDataFiles() {
   if (!fs.existsSync(SERVICES_PATH)) fs.writeFileSync(SERVICES_PATH, JSON.stringify(DEFAULT_SERVICES, null, 2));
 }
 
+const PATH_TO_KEY = new Map([
+  [CONFIG_PATH, "config"],
+  [BOOKINGS_PATH, "bookings"],
+  [VOUCHES_PATH, "vouches"],
+  [MESSAGES_PATH, "messages"],
+  [SERVICES_PATH, "services"]
+]);
+
+const memoryStore = new Map();
+let dbPool = null;
+
+async function initDatabase() {
+  ensureDataFiles();
+  for (const [filePath, key] of PATH_TO_KEY.entries()) {
+    try {
+      memoryStore.set(key, JSON.parse(fs.readFileSync(filePath, "utf8")));
+    } catch {
+      memoryStore.set(key, key === "config" ? {} : []);
+    }
+  }
+
+  const dbUrl = process.env.DATABASE_URL;
+  if (!dbUrl) {
+    console.log("Storage mode: local-disk (set DATABASE_URL for permanent PostgreSQL storage)");
+    return;
+  }
+
+  const useSsl = !/localhost|127\.0\.0\.1/i.test(dbUrl);
+  dbPool = new Pool({
+    connectionString: dbUrl,
+    ssl: useSsl ? { rejectUnauthorized: false } : false
+  });
+
+  await dbPool.query(`
+    CREATE TABLE IF NOT EXISTS app_store (
+      key TEXT PRIMARY KEY,
+      data JSONB NOT NULL,
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+  `);
+
+  const res = await dbPool.query("SELECT key, data FROM app_store;");
+  const existingKeys = new Set();
+  for (const row of res.rows) {
+    existingKeys.add(row.key);
+    memoryStore.set(row.key, row.data);
+  }
+
+  for (const key of PATH_TO_KEY.values()) {
+    if (!existingKeys.has(key)) {
+      await dbPool.query(
+        "INSERT INTO app_store (key, data, updated_at) VALUES ($1, $2::jsonb, NOW()) ON CONFLICT (key) DO NOTHING;",
+        [key, JSON.stringify(memoryStore.get(key))]
+      );
+    }
+  }
+
+  console.log("Storage mode: PostgreSQL database connected (permanent)");
+}
+
+const dbReady = initDatabase().catch((err) => {
+  console.error("Database initialization failed, falling back to local disk:", err.message);
+  dbPool = null;
+});
+
 function getServices() {
   const list = readJson(SERVICES_PATH, DEFAULT_SERVICES);
   return Array.isArray(list) ? [...list].sort((a, b) => Number(a.baseMin) - Number(b.baseMin)) : DEFAULT_SERVICES;
 }
 
 function readJson(filePath, fallback) {
+  const key = PATH_TO_KEY.get(filePath);
+  if (key && memoryStore.has(key)) {
+    return JSON.parse(JSON.stringify(memoryStore.get(key)));
+  }
   try {
     return JSON.parse(fs.readFileSync(filePath, "utf8"));
   } catch {
@@ -210,8 +280,22 @@ function readJson(filePath, fallback) {
   }
 }
 
-function writeJson(filePath, data) {
-  fs.writeFileSync(filePath, JSON.stringify(data, null, 2), "utf8");
+async function writeJson(filePath, data) {
+  const key = PATH_TO_KEY.get(filePath);
+  if (key) {
+    memoryStore.set(key, JSON.parse(JSON.stringify(data)));
+  }
+  try {
+    fs.writeFileSync(filePath, JSON.stringify(data, null, 2), "utf8");
+  } catch {
+    // Ignore local filesystem write errors on read-only containers
+  }
+  if (dbPool && key) {
+    await dbPool.query(
+      "INSERT INTO app_store (key, data, updated_at) VALUES ($1, $2::jsonb, NOW()) ON CONFLICT (key) DO UPDATE SET data = EXCLUDED.data, updated_at = NOW();",
+      [key, JSON.stringify(data)]
+    );
+  }
 }
 
 function sendJson(res, statusCode, payload) {
@@ -391,13 +475,15 @@ function serveStatic(req, res, pathname) {
   });
 }
 
-ensureDataFiles();
-
 const server = http.createServer(async (req, res) => {
+  await dbReady;
   const urlObj = new URL(req.url, `http://${req.headers.host || "localhost"}`);
   const pathname = urlObj.pathname;
 
   try {
+    if (pathname === "/api/health" && req.method === "GET") {
+      return sendJson(res, 200, { ok: true, storage: dbPool ? "postgresql" : "local-disk" });
+    }
     // Public catalog & channels
     if (pathname === "/api/services" && req.method === "GET") {
       const config = readJson(CONFIG_PATH, {});
@@ -535,7 +621,7 @@ const server = http.createServer(async (req, res) => {
 
       const bookings = readJson(BOOKINGS_PATH, []);
       bookings.unshift(booking);
-      writeJson(BOOKINGS_PATH, bookings);
+      await writeJson(BOOKINGS_PATH, bookings);
 
       const webhookResult = await sendDiscordBookingAlert(getWebhookUrl(config), booking);
       return sendJson(res, 201, { booking, webhookSent: webhookResult.sent });
@@ -565,7 +651,7 @@ const server = http.createServer(async (req, res) => {
       } else if (typeof body.assignedTo === "string") {
         bookings[idx].assignedTo = body.assignedTo.trim().slice(0, 50);
       }
-      writeJson(BOOKINGS_PATH, bookings);
+      await writeJson(BOOKINGS_PATH, bookings);
       return sendJson(res, 200, { booking: bookings[idx] });
     }
 
@@ -576,7 +662,7 @@ const server = http.createServer(async (req, res) => {
       const bookings = readJson(BOOKINGS_PATH, []);
       const next = bookings.filter((b) => b.id !== id);
       if (next.length === bookings.length) return sendJson(res, 404, { error: "Booking not found." });
-      writeJson(BOOKINGS_PATH, next);
+      await writeJson(BOOKINGS_PATH, next);
       return sendJson(res, 200, { deleted: id });
     }
 
@@ -611,7 +697,7 @@ const server = http.createServer(async (req, res) => {
 
       const vouches = readJson(VOUCHES_PATH, []);
       vouches.unshift(vouch);
-      writeJson(VOUCHES_PATH, vouches);
+      await writeJson(VOUCHES_PATH, vouches);
       return sendJson(res, 201, { vouch });
     }
 
@@ -646,7 +732,7 @@ const server = http.createServer(async (req, res) => {
       };
       const vouches = readJson(VOUCHES_PATH, []);
       vouches.unshift(vouch);
-      writeJson(VOUCHES_PATH, vouches);
+      await writeJson(VOUCHES_PATH, vouches);
       return sendJson(res, 201, { vouch });
     }
 
@@ -659,7 +745,7 @@ const server = http.createServer(async (req, res) => {
       const idx = vouches.findIndex((v) => v.id === id);
       if (idx === -1) return sendJson(res, 404, { error: "Vouch not found." });
       if (typeof body.approved === "boolean") vouches[idx].approved = body.approved;
-      writeJson(VOUCHES_PATH, vouches);
+      await writeJson(VOUCHES_PATH, vouches);
       return sendJson(res, 200, { vouch: vouches[idx] });
     }
 
@@ -670,7 +756,7 @@ const server = http.createServer(async (req, res) => {
       const vouches = readJson(VOUCHES_PATH, []);
       const next = vouches.filter((v) => v.id !== id);
       if (next.length === vouches.length) return sendJson(res, 404, { error: "Vouch not found." });
-      writeJson(VOUCHES_PATH, next);
+      await writeJson(VOUCHES_PATH, next);
       return sendJson(res, 200, { deleted: id });
     }
 
@@ -734,7 +820,7 @@ const server = http.createServer(async (req, res) => {
       thread.messages.push(msg);
 
       threads.sort((a, b) => new Date(b.updatedAt) - new Date(a.updatedAt));
-      writeJson(MESSAGES_PATH, threads);
+      await writeJson(MESSAGES_PATH, threads);
 
       await sendDiscordChatAlert(getWebhookUrl(config), thread, msg);
       return sendJson(res, 201, { thread });
@@ -772,7 +858,7 @@ const server = http.createServer(async (req, res) => {
       thread.updatedAt = now;
       thread.unreadByOwner = false;
       threads.sort((a, b) => new Date(b.updatedAt) - new Date(a.updatedAt));
-      writeJson(MESSAGES_PATH, threads);
+      await writeJson(MESSAGES_PATH, threads);
       return sendJson(res, 201, { thread });
     }
 
@@ -783,7 +869,7 @@ const server = http.createServer(async (req, res) => {
       const threads = readJson(MESSAGES_PATH, []);
       const next = threads.filter((t) => t.threadId !== threadId);
       if (next.length === threads.length) return sendJson(res, 404, { error: "Thread not found." });
-      writeJson(MESSAGES_PATH, next);
+      await writeJson(MESSAGES_PATH, next);
       return sendJson(res, 200, { deleted: threadId });
     }
 
@@ -814,7 +900,7 @@ const server = http.createServer(async (req, res) => {
         createdAt: new Date().toISOString()
       };
       config.staffAccounts.unshift(staff);
-      writeJson(CONFIG_PATH, config);
+      await writeJson(CONFIG_PATH, config);
       return sendJson(res, 201, { staff, staffAccounts: config.staffAccounts });
     }
 
@@ -826,7 +912,7 @@ const server = http.createServer(async (req, res) => {
       const next = config.staffAccounts.filter((a) => a.id !== id);
       if (next.length === config.staffAccounts.length) return sendJson(res, 404, { error: "Staff member not found." });
       config.staffAccounts = next;
-      writeJson(CONFIG_PATH, config);
+      await writeJson(CONFIG_PATH, config);
       return sendJson(res, 200, { deleted: id, staffAccounts: next });
     }
 
@@ -867,7 +953,7 @@ const server = http.createServer(async (req, res) => {
         gamepassAccepted
       };
       list.push(service);
-      writeJson(SERVICES_PATH, list);
+      await writeJson(SERVICES_PATH, list);
       return sendJson(res, 201, { service, services: getServices() });
     }
 
@@ -895,7 +981,7 @@ const server = http.createServer(async (req, res) => {
       }
       if (typeof body.gamepassAccepted === "boolean") list[idx].gamepassAccepted = body.gamepassAccepted;
 
-      writeJson(SERVICES_PATH, list);
+      await writeJson(SERVICES_PATH, list);
       return sendJson(res, 200, { service: list[idx], services: getServices() });
     }
 
@@ -906,7 +992,7 @@ const server = http.createServer(async (req, res) => {
       const list = readJson(SERVICES_PATH, DEFAULT_SERVICES);
       const next = list.filter((s) => s.id !== id);
       if (next.length === list.length) return sendJson(res, 404, { error: "Service not found." });
-      writeJson(SERVICES_PATH, next);
+      await writeJson(SERVICES_PATH, next);
       return sendJson(res, 200, { deleted: id, services: getServices() });
     }
 
@@ -932,7 +1018,7 @@ const server = http.createServer(async (req, res) => {
         addedAt: new Date().toISOString()
       };
       config.channels.videos.unshift(video);
-      writeJson(CONFIG_PATH, config);
+      await writeJson(CONFIG_PATH, config);
       return sendJson(res, 201, { video, videos: config.channels.videos });
     }
 
@@ -948,7 +1034,7 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, 404, { error: "Video not found." });
       }
       config.channels.videos = next;
-      writeJson(CONFIG_PATH, config);
+      await writeJson(CONFIG_PATH, config);
       return sendJson(res, 200, { deleted: id, videos: next });
     }
 
@@ -963,6 +1049,7 @@ const server = http.createServer(async (req, res) => {
         notice: config.notice,
         staffPin: config.staffPin ?? "5678",
         discordWebhookUrl: config.discordWebhookUrl || "",
+        storageMode: dbPool ? "postgresql" : "local-disk",
         channels
       });
     }
@@ -1000,7 +1087,7 @@ const server = http.createServer(async (req, res) => {
           videos: existingVideos
         };
       }
-      writeJson(CONFIG_PATH, config);
+      await writeJson(CONFIG_PATH, config);
       return sendJson(res, 200, {
         saved: true,
         shopName: config.shopName,

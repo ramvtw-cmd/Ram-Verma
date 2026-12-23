@@ -487,6 +487,16 @@ async function loadSettings() {
   document.getElementById("cfg-ch-discord").value = ch.discordUrl || "";
   document.getElementById("cfg-ch-roblox").value = ch.robloxUrl || "";
   document.getElementById("cfg-ch-tiktok").value = ch.tiktokUrl || "";
+  const banner = document.getElementById("storage-status-banner");
+  if (cfg.storageMode === "postgresql") {
+    banner.style.background = "var(--green-soft)";
+    banner.style.color = "var(--green)";
+    banner.textContent = "✅ Database Connected (PostgreSQL): Staff accounts, bookings, chats, vouches, and services are saved permanently!";
+  } else {
+    banner.style.background = "var(--gold-soft)";
+    banner.style.color = "var(--gold)";
+    banner.textContent = "⚠️ Temporary Disk Storage: Add DATABASE_URL (from Neon.tech / Supabase) in Render Environment Variables so data never resets when Render sleeps.";
+  }
 }
 
 async function unlockDashboard(pin) {
