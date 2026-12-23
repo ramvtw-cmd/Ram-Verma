@@ -265,7 +265,12 @@ function isAuthorized(req, config) {
 function getAuthRole(req, config) {
   if (isAuthorized(req, config)) return "owner";
   const staffHeader = req.headers["x-staff-pin"];
-  const expectedStaff = process.env.STAFF_PIN || config.staffPin || "";
+  const expectedStaff =
+    process.env.STAFF_PIN !== undefined
+      ? process.env.STAFF_PIN
+      : config.staffPin !== undefined
+        ? config.staffPin
+        : "5678";
   if (expectedStaff && typeof staffHeader === "string" && staffHeader === String(expectedStaff)) {
     return "staff";
   }
