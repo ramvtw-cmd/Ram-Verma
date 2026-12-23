@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Owner Dashboard — Blox Fruits Services</title>
+    <link rel="icon" type="image/png" href="/logo.png?v=1" />
+    <link rel="apple-touch-icon" href="/logo.png?v=1" />
+    <link rel="stylesheet" href="/styles.css?v=6" />
+  </head>
+  <body>
+    <div class="container">
+      <header class="topbar">
+        <div class="brand">
+          <img src="/logo.png?v=1" alt="Sanguine Plays Logo" class="brand-logo" />
+          <div>
+            <h1>Owner Dashboard</h1>
+            <p>Approve orders ("Next Is You!"), chat with players, manage vouches, and upload channels/videos</p>
+          </div>
+        </div>
+        <div class="topbar-right">
+          <a class="btn-ghost" href="/">← Back to Booking Site</a>
+          <button type="button" class="btn-ghost" id="logout-btn" style="display: none;">Lock</button>
+        </div>
+      </header>
+
+      <div class="pin-gate" id="pin-gate">
+        <h2 style="margin-top: 0;">Enter Owner PIN</h2>
+        <p style="font-size: 0.85rem; color: var(--text-muted);">
+          Enter your Owner PIN to manage orders, chats, vouches, and channel uploads.
+        </p>
+        <form id="pin-form">
+          <div class="form-group">
+            <label for="admin-pin-input">Admin PIN</label>
+            <input id="admin-pin-input" type="password" class="form-control" required placeholder="Enter PIN" />
+          </div>
+          <div class="error-msg" id="pin-error"></div>
+          <button type="submit" class="btn-primary submit-btn">Unlock Dashboard</button>
+        </form>
+      </div>
+
+      <div id="dashboard-content" style="display: none;">
+        <section class="stats-row">
+          <div class="stat-card">
+            <span>Pending Approval</span>
+            <strong id="stat-pending" style="color: var(--gold);">0</strong>
+          </div>
+          <div class="stat-card">
+            <span>Next Is You / Active</span>
+            <strong id="stat-progress" style="color: var(--cyan);">0</strong>
+          </div>
+          <div class="stat-card">
+            <span>Customer Chats</span>
+            <strong id="stat-chats" style="color: var(--purple);">0</strong>
+          </div>
+          <div class="stat-card">
+            <span>Total Vouches</span>
+            <strong id="stat-vouches" style="color: var(--green);">0</strong>
+          </div>
+        </section>
+
+        <div class="controls-bar">
+          <div class="filter-pills" id="admin-main-tabs">
+            <button type="button" class="pill-btn active" data-tab="bookings">📋 Bookings</button>
+            <button type="button" class="pill-btn" data-tab="chats">💬 Chat with Players</button>
+            <button type="button" class="pill-btn" data-tab="vouches">⭐ Vouches</button>
+            <button type="button" class="pill-btn" data-tab="channel">📺 Channel &amp; Videos</button>
+            <button type="button" class="pill-btn" data-tab="settings">⚙️ Settings</button>
+          </div>
+          <button type="button" class="btn-ghost" id="refresh-btn">↻ Refresh All</button>
+        </div>
+
+        <!-- TAB 1: BOOKINGS -->
+        <section class="section-panel active" id="tab-bookings">
+          <div class="controls-bar">
+            <div class="filter-pills" id="status-filters">
+              <button type="button" class="pill-btn active" data-status="all">All</button>
+              <button type="button" class="pill-btn" data-status="pending">Pending</button>
+              <button type="button" class="pill-btn" data-status="next_is_you">Next Is You!</button>
+              <button type="button" class="pill-btn" data-status="in_progress">In Progress</button>
+              <button type="button" class="pill-btn" data-status="completed">Completed</button>
+              <button type="button" class="pill-btn" data-status="cancelled">Cancelled</button>
+            </div>
+          </div>
+          <div id="bookings-list"></div>
+        </section>
+
+        <!-- TAB 2: CHATS -->
+        <section class="section-panel" id="tab-chats">
+          <div class="chat-shell">
+            <div class="panel-box">
+              <h2 style="margin: 0 0 10px; font-size: 1rem;">Player Threads</h2>
+              <div id="admin-thread-list">
+                <div class="cart-empty">No player chats yet.</div>
+              </div>
+            </div>
+            <div class="chat-box">
+              <div class="chat-box-header">
+                <strong id="admin-chat-title">Select a player thread on the left</strong>
+                <button type="button" class="btn-sm danger" id="admin-chat-delete" style="display: none;">Delete Chat</button>
+              </div>
+              <div class="chat-messages" id="admin-chat-messages">
+                <div class="cart-empty">Choose a player thread to read and reply.</div>
+              </div>
+              <form class="chat-input-bar" id="admin-chat-form">
+                <input id="admin-chat-input" type="text" class="form-control" placeholder="Write your reply..." />
+                <button type="submit" class="btn-primary">Send Reply</button>
+              </form>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB 3: VOUCHES -->
+        <section class="section-panel" id="tab-vouches">
+          <div class="two-col">
+            <div class="panel-box">
+              <h2 style="margin: 0 0 12px; font-size: 1rem;">All Vouches</h2>
+              <div id="admin-vouches-list"></div>
+            </div>
+            <div class="panel-box">
+              <h2 style="margin: 0 0 10px; font-size: 1rem;">Add Vouch</h2>
+              <form id="admin-vouch-form">
+                <div class="form-group">
+                  <label for="av-name">Customer Name *</label>
+                  <input id="av-name" class="form-control" type="text" required placeholder="e.g. Rip_Pirate" />
+                </div>
+                <div class="form-row">
+                  <div class="form-group">
+                    <label for="av-count">Services Purchased *</label>
+                    <input id="av-count" class="form-control" type="number" min="1" value="1" required />
+                  </div>
+                  <div class="form-group">
+                    <label for="av-rating">Rating</label>
+                    <select id="av-rating" class="form-control">
+                      <option value="5">5 / 5</option>
+                      <option value="4">4 / 5</option>
+                      <option value="3">3 / 5</option>
+                    </select>
+                  </div>
+                </div>
+                <div class="form-group">
+                  <label for="av-service">Service *</label>
+                  <input id="av-service" class="form-control" type="text" required placeholder="e.g. Dough King Spawn" />
+                </div>
+                <div class="form-group">
+                  <label for="av-comment">Comment *</label>
+                  <textarea id="av-comment" class="form-control" rows="2" required placeholder="Legit & fast!"></textarea>
+                </div>
+                <button type="submit" class="btn-primary submit-btn">Add Vouch</button>
+              </form>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB 4: CHANNEL & VIDEOS (Owner Only) -->
+        <section class="section-panel" id="tab-channel">
+          <div class="two-col">
+            <div class="panel-box">
+              <h2 style="margin: 0 0 12px; font-size: 1rem;">Uploaded Videos</h2>
+              <div id="admin-videos-list"></div>
+            </div>
+            <div class="panel-box">
+              <h2 style="margin: 0 0 10px; font-size: 1rem;">Upload New Video Link</h2>
+              <form id="admin-video-form">
+                <div class="form-group">
+                  <label for="vid-title">Video Title *</label>
+                  <input id="vid-title" class="form-control" type="text" required placeholder="e.g. Solo Dough King Carry Proof" />
+                </div>
+                <div class="form-group">
+                  <label for="vid-url">Video URL *</label>
+                  <input id="vid-url" class="form-control" type="url" required placeholder="https://youtu.be/..." />
+                </div>
+                <button type="submit" class="btn-primary submit-btn">Upload Video</button>
+              </form>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB 5: SETTINGS -->
+        <section class="section-panel" id="tab-settings">
+          <div class="panel-box" style="max-width: 580px;">
+            <h2 style="margin: 0 0 12px; font-size: 1.05rem;">Shop, Channel Links &amp; Discord Settings</h2>
+            <form id="settings-form">
+              <div class="form-group">
+                <label for="cfg-shop-name">Shop Title</label>
+                <input id="cfg-shop-name" type="text" class="form-control" />
+              </div>
+              <div class="form-group">
+                <label for="cfg-shop-status">Shop Status</label>
+                <select id="cfg-shop-status" class="form-control">
+                  <option value="open">Open for Orders</option>
+                  <option value="busy">Busy (Slower Queue)</option>
+                  <option value="closed">Closed</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label for="cfg-notice">Banner Notice</label>
+                <input id="cfg-notice" type="text" class="form-control" />
+              </div>
+              <div class="form-group">
+                <label for="cfg-webhook">Discord Webhook URL (Instant Alerts)</label>
+                <input id="cfg-webhook" type="url" class="form-control" placeholder="https://discord.com/api/webhooks/..." />
+              </div>
+
+              <hr style="border:none; border-top:1px solid var(--border); margin:14px 0;" />
+              <h3 style="margin: 0 0 10px; font-size: 0.95rem;">Channel Links (Shown in Channel Tab)</h3>
+              <div class="form-group">
+                <label for="cfg-ch-desc">Channel Description</label>
+                <input id="cfg-ch-desc" type="text" class="form-control" />
+              </div>
+              <div class="form-group">
+                <label for="cfg-ch-youtube">YouTube Channel URL</label>
+                <input id="cfg-ch-youtube" type="url" class="form-control" placeholder="https://youtube.com/@yourchannel" />
+              </div>
+              <div class="form-group">
+                <label for="cfg-ch-discord">Discord Invite URL</label>
+                <input id="cfg-ch-discord" type="url" class="form-control" placeholder="https://discord.gg/yourserver" />
+              </div>
+              <div class="form-group">
+                <label for="cfg-ch-roblox">Roblox Group / Profile URL</label>
+                <input id="cfg-ch-roblox" type="url" class="form-control" placeholder="https://www.roblox.com/groups/..." />
+              </div>
+              <div class="form-group">
+                <label for="cfg-ch-tiktok">TikTok URL (optional)</label>
+                <input id="cfg-ch-tiktok" type="url" class="form-control" placeholder="https://www.tiktok.com/@yourname" />
+              </div>
+              <hr style="border:none; border-top:1px solid var(--border); margin:14px 0;" />
+
+              <div class="form-group">
+                <label for="cfg-new-pin">Change Admin PIN (optional, min 4 chars)</label>
+                <input id="cfg-new-pin" type="password" class="form-control" placeholder="Leave blank to keep current" />
+              </div>
+              <div id="settings-msg" style="font-size: 0.82rem; margin-bottom: 10px;"></div>
+              <div style="display: flex; gap: 8px;">
+                <button type="submit" class="btn-primary" style="flex: 1;">Save Settings</button>
+                <button type="button" class="btn-ghost" id="test-webhook-btn">Test Discord</button>
+              </div>
+            </form>
+          </div>
+        </section>
+      </div>
+    </div>
+
+    <script src="/admin.js"></script>
+  </body>
+</html>

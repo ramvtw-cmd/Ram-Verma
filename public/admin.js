@@ -1,0 +1,490 @@
+const adminState = {
+  pin: sessionStorage.getItem("bf_admin_pin") || "",
+  bookings: [],
+  chats: [],
+  vouches: [],
+  videos: [],
+  filter: "all",
+  activeTab: "bookings",
+  selectedThreadId: ""
+};
+
+function escapeHtml(str) {
+  return String(str ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function formatMillion(val) {
+  const rounded = Math.round(val * 100) / 100;
+  return `${rounded}M`;
+}
+
+function formatRange(min, max) {
+  if (min === max) return formatMillion(min);
+  return `${formatMillion(min)} – ${formatMillion(max)}`;
+}
+
+function statusLabel(status) {
+  if (status === "next_is_you") return "Approved — Next Is You!";
+  return status.replace("_", " ");
+}
+
+async function apiFetch(url, options = {}) {
+  const res = await fetch(url, {
+    ...options,
+    headers: {
+      "Content-Type": "application/json",
+      "x-admin-pin": adminState.pin,
+      ...(options.headers || {})
+    }
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || "Request failed");
+  return data;
+}
+
+function updateStats() {
+  document.getElementById("stat-pending").textContent = adminState.bookings.filter((b) => b.status === "pending").length;
+  document.getElementById("stat-progress").textContent = adminState.bookings.filter(
+    (b) => b.status === "next_is_you" || b.status === "in_progress"
+  ).length;
+  document.getElementById("stat-chats").textContent = adminState.chats.length;
+  document.getElementById("stat-vouches").textContent = adminState.vouches.filter((v) => v.approved !== false).length;
+}
+
+function switchTab(tabName) {
+  adminState.activeTab = tabName;
+  document.querySelectorAll("#admin-main-tabs .pill-btn").forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.tab === tabName);
+  });
+  document.querySelectorAll("#dashboard-content .section-panel").forEach((sec) => {
+    sec.classList.toggle("active", sec.id === `tab-${tabName}`);
+  });
+}
+
+function renderBookings() {
+  const container = document.getElementById("bookings-list");
+  const filtered = adminState.bookings.filter((b) => adminState.filter === "all" || b.status === adminState.filter);
+
+  if (filtered.length === 0) {
+    container.innerHTML = `<div class="cart-empty">No bookings in this view yet.</div>`;
+    return;
+  }
+
+  container.innerHTML = "";
+  for (const b of filtered) {
+    const card = document.createElement("article");
+    card.className = "booking-card";
+    const servicesHtml = b.items
+      .map(
+        (item) =>
+          `<li><strong>${Number(item.quantity)}x ${escapeHtml(item.name)}</strong> [${escapeHtml(
+            item.paymentLabel || b.paymentTierLabel
+          )}] — ${formatRange(item.lineMin, item.lineMax)}</li>`
+      )
+      .join("");
+
+    card.innerHTML = `
+      <div class="booking-card-head">
+        <div>
+          <strong>${escapeHtml(b.id)}</strong>
+          <span style="font-size: 0.78rem; color: var(--text-muted); margin-left: 8px;">
+            ${escapeHtml(new Date(b.createdAt).toLocaleString())}
+          </span>
+        </div>
+        <span class="status-badge status-${escapeHtml(b.status)}">${escapeHtml(statusLabel(b.status))}</span>
+      </div>
+      <div class="booking-details-grid">
+        <div><span>Roblox Username</span><strong>${escapeHtml(b.robloxUsername)}</strong></div>
+        <div><span>Discord Username</span><strong>${escapeHtml(b.discordUsername || "—")}</strong></div>
+        <div><span>Sea</span><strong>${escapeHtml(b.sea)}</strong></div>
+        <div><span>Payment Method</span><strong>${escapeHtml(b.paymentMethod || "Physical Fruits")}</strong></div>
+        <div><span>Required Total</span><strong style="color: var(--gold);">${formatRange(b.totalMin, b.totalMax)}</strong></div>
+        <div><span>Selected Pay Value</span><strong>${formatMillion(b.selectedPaymentValue || 0)} (${escapeHtml(b.fruitsOffered) || "—"})</strong></div>
+      </div>
+      <div style="font-size: 0.85rem; margin-bottom: 8px;">
+        <span style="color: var(--text-muted); font-size: 0.75rem;">Requested Services:</span>
+        <ul style="margin: 4px 0 0; padding-left: 18px;">${servicesHtml}</ul>
+      </div>
+      ${
+        b.notes
+          ? `<div style="font-size: 0.82rem; background: var(--bg-soft); padding: 8px 10px; border-radius: 8px; margin-bottom: 8px;">
+               <span style="color: var(--text-muted);">Client Notes:</span> ${escapeHtml(b.notes)}
+             </div>`
+          : ""
+      }
+      <div style="display:flex; gap:8px; margin-top:8px;">
+        <input
+          type="text"
+          class="form-control owner-note-input"
+          placeholder="Message for buyer (e.g. Approved! Next is you, join my server)"
+          value="${escapeHtml(b.ownerNotes || "")}"
+        />
+        <button type="button" class="btn-sm" data-act="save_note">Save Msg</button>
+      </div>
+      <div class="booking-actions">
+        <button type="button" class="btn-sm approve-next" data-act="next_is_you">✅ Approve — Next Is You!</button>
+        <button type="button" class="btn-sm" data-act="in_progress">Start Order</button>
+        <button type="button" class="btn-sm" data-act="completed">Mark Completed</button>
+        <button type="button" class="btn-sm" data-act="cancelled">Cancel</button>
+        <button type="button" class="btn-sm" data-act="copy">Copy Roblox/Discord</button>
+        <button type="button" class="btn-sm danger" data-act="delete">Delete</button>
+      </div>
+    `;
+
+    const noteInput = card.querySelector(".owner-note-input");
+    card.querySelector('[data-act="save_note"]').addEventListener("click", () =>
+      updateBooking(b.id, { ownerNotes: noteInput.value })
+    );
+    card.querySelector('[data-act="next_is_you"]').addEventListener("click", () =>
+      updateBooking(b.id, {
+        status: "next_is_you",
+        ownerNotes: noteInput.value.trim() || "Approved! Next is you — get ready!"
+      })
+    );
+    card.querySelector('[data-act="in_progress"]').addEventListener("click", () =>
+      updateBooking(b.id, { status: "in_progress", ownerNotes: noteInput.value })
+    );
+    card.querySelector('[data-act="completed"]').addEventListener("click", () =>
+      updateBooking(b.id, { status: "completed", ownerNotes: noteInput.value })
+    );
+    card.querySelector('[data-act="cancelled"]').addEventListener("click", () =>
+      updateBooking(b.id, { status: "cancelled", ownerNotes: noteInput.value })
+    );
+    card.querySelector('[data-act="delete"]').addEventListener("click", () => deleteBooking(b.id));
+    card.querySelector('[data-act="copy"]').addEventListener("click", async (e) => {
+      await navigator.clipboard.writeText(`Roblox: ${b.robloxUsername} | Discord: ${b.discordUsername || "—"}`);
+      e.target.textContent = "Copied!";
+      setTimeout(() => {
+        e.target.textContent = "Copy Roblox/Discord";
+      }, 1200);
+    });
+
+    container.appendChild(card);
+  }
+}
+
+function renderChats() {
+  const listEl = document.getElementById("admin-thread-list");
+  if (adminState.chats.length === 0) {
+    listEl.innerHTML = `<div class="cart-empty">No player chats yet.</div>`;
+    document.getElementById("admin-chat-title").textContent = "No chats yet";
+    document.getElementById("admin-chat-delete").style.display = "none";
+    document.getElementById("admin-chat-messages").innerHTML = `<div class="cart-empty">Player messages will appear here.</div>`;
+    return;
+  }
+
+  if (!adminState.selectedThreadId || !adminState.chats.some((t) => t.threadId === adminState.selectedThreadId)) {
+    adminState.selectedThreadId = adminState.chats[0].threadId;
+  }
+
+  listEl.innerHTML = "";
+  for (const t of adminState.chats) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = `thread-list-item${t.threadId === adminState.selectedThreadId ? " active" : ""}`;
+    const lastMsg = t.messages[t.messages.length - 1];
+    btn.innerHTML = `
+      <div style="display:flex; justify-content:space-between; align-items:center;">
+        <strong>${escapeHtml(t.customerName)}</strong>
+        ${t.unreadByOwner ? `<span class="status-badge status-pending">New</span>` : ""}
+      </div>
+      <div style="font-size:0.75rem; color: var(--text-muted); margin-top:2px;">
+        ${escapeHtml(lastMsg ? lastMsg.text.slice(0, 48) : "")}
+      </div>
+    `;
+    btn.addEventListener("click", () => {
+      adminState.selectedThreadId = t.threadId;
+      renderChats();
+    });
+    listEl.appendChild(btn);
+  }
+
+  const active = adminState.chats.find((t) => t.threadId === adminState.selectedThreadId);
+  const titleEl = document.getElementById("admin-chat-title");
+  const delBtn = document.getElementById("admin-chat-delete");
+  const msgBox = document.getElementById("admin-chat-messages");
+
+  if (!active) return;
+  titleEl.textContent = `${active.customerName}${active.contact ? ` (${active.contact})` : ""} • ${active.threadId}`;
+  delBtn.style.display = "inline-block";
+
+  msgBox.innerHTML = "";
+  for (const m of active.messages) {
+    const bubble = document.createElement("div");
+    bubble.className = `chat-bubble ${m.sender === "owner" ? "customer" : "owner"}`;
+    bubble.innerHTML = `
+      <div>${escapeHtml(m.text)}</div>
+      <div class="chat-meta">${escapeHtml(m.senderName)} • ${escapeHtml(new Date(m.createdAt).toLocaleTimeString())}</div>
+    `;
+    msgBox.appendChild(bubble);
+  }
+  msgBox.scrollTop = msgBox.scrollHeight;
+}
+
+function renderVouches() {
+  const listEl = document.getElementById("admin-vouches-list");
+  if (adminState.vouches.length === 0) {
+    listEl.innerHTML = `<div class="cart-empty">No vouches submitted yet.</div>`;
+    return;
+  }
+
+  listEl.innerHTML = "";
+  for (const v of adminState.vouches) {
+    const card = document.createElement("div");
+    card.className = "booking-card";
+    const count = v.servicesPurchasedCount || 1;
+    card.innerHTML = `
+      <div class="booking-card-head">
+        <strong>${escapeHtml(v.customerName)} (${count} purchased) — ${escapeHtml(v.serviceName)}</strong>
+        <span class="status-badge ${v.approved !== false ? "status-completed" : "status-pending"}">
+          ${v.approved !== false ? "Visible" : "Hidden"}
+        </span>
+      </div>
+      <div style="font-size: 0.85rem; margin-bottom: 8px;">${"★".repeat(v.rating || 5)} — ${escapeHtml(v.comment)}</div>
+      <div class="booking-actions">
+        <button type="button" class="btn-sm" data-act="toggle">${v.approved !== false ? "Hide" : "Show"}</button>
+        <button type="button" class="btn-sm danger" data-act="del">Delete</button>
+      </div>
+    `;
+    card.querySelector('[data-act="toggle"]').addEventListener("click", async () => {
+      await apiFetch(`/api/admin/vouches/${encodeURIComponent(v.id)}`, {
+        method: "PATCH",
+        body: JSON.stringify({ approved: v.approved === false })
+      });
+      await refreshAll();
+    });
+    card.querySelector('[data-act="del"]').addEventListener("click", async () => {
+      await apiFetch(`/api/admin/vouches/${encodeURIComponent(v.id)}`, { method: "DELETE" });
+      await refreshAll();
+    });
+    listEl.appendChild(card);
+  }
+}
+
+function renderVideos() {
+  const listEl = document.getElementById("admin-videos-list");
+  if (adminState.videos.length === 0) {
+    listEl.innerHTML = `<div class="cart-empty">No videos uploaded yet. Add one on the right!</div>`;
+    return;
+  }
+  listEl.innerHTML = "";
+  for (const vid of adminState.videos) {
+    const card = document.createElement("div");
+    card.className = "booking-card";
+    card.innerHTML = `
+      <div class="booking-card-head">
+        <strong>🎬 ${escapeHtml(vid.title)}</strong>
+        <button type="button" class="btn-sm danger">Delete</button>
+      </div>
+      <div style="font-size:0.82rem; word-break:break-all;">
+        <a href="${escapeHtml(vid.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(vid.url)}</a>
+      </div>
+    `;
+    card.querySelector("button").addEventListener("click", async () => {
+      await apiFetch(`/api/admin/videos/${encodeURIComponent(vid.id)}`, { method: "DELETE" });
+      await refreshAll();
+    });
+    listEl.appendChild(card);
+  }
+}
+
+async function updateBooking(id, patch) {
+  await apiFetch(`/api/bookings/${encodeURIComponent(id)}`, {
+    method: "PATCH",
+    body: JSON.stringify(patch)
+  });
+  await refreshAll();
+}
+
+async function deleteBooking(id) {
+  await apiFetch(`/api/bookings/${encodeURIComponent(id)}`, { method: "DELETE" });
+  await refreshAll();
+}
+
+async function refreshAll() {
+  const [bData, cData, vData, cfgData] = await Promise.all([
+    apiFetch("/api/bookings"),
+    apiFetch("/api/admin/chats"),
+    apiFetch("/api/admin/vouches"),
+    apiFetch("/api/config")
+  ]);
+  adminState.bookings = bData.bookings || [];
+  adminState.chats = cData.threads || [];
+  adminState.vouches = vData.vouches || [];
+  adminState.videos = cfgData.channels?.videos || [];
+  updateStats();
+  renderBookings();
+  renderChats();
+  renderVouches();
+  renderVideos();
+}
+
+async function loadSettings() {
+  const cfg = await apiFetch("/api/config");
+  document.getElementById("cfg-shop-name").value = cfg.shopName || "";
+  document.getElementById("cfg-shop-status").value = cfg.shopStatus || "open";
+  document.getElementById("cfg-notice").value = cfg.notice || "";
+  document.getElementById("cfg-webhook").value = cfg.discordWebhookUrl || "";
+  const ch = cfg.channels || {};
+  document.getElementById("cfg-ch-desc").value = ch.description || "";
+  document.getElementById("cfg-ch-youtube").value = ch.youtubeUrl || "";
+  document.getElementById("cfg-ch-discord").value = ch.discordUrl || "";
+  document.getElementById("cfg-ch-roblox").value = ch.robloxUrl || "";
+  document.getElementById("cfg-ch-tiktok").value = ch.tiktokUrl || "";
+}
+
+async function unlockDashboard(pin) {
+  adminState.pin = pin;
+  await refreshAll();
+  await loadSettings();
+  sessionStorage.setItem("bf_admin_pin", pin);
+  document.getElementById("pin-gate").style.display = "none";
+  document.getElementById("dashboard-content").style.display = "block";
+  document.getElementById("logout-btn").style.display = "inline-flex";
+}
+
+document.getElementById("pin-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const errEl = document.getElementById("pin-error");
+  errEl.style.display = "none";
+  const pin = document.getElementById("admin-pin-input").value;
+  try {
+    await unlockDashboard(pin);
+  } catch (err) {
+    adminState.pin = "";
+    errEl.textContent = err.message;
+    errEl.style.display = "block";
+  }
+});
+
+document.getElementById("logout-btn").addEventListener("click", () => {
+  sessionStorage.removeItem("bf_admin_pin");
+  adminState.pin = "";
+  document.getElementById("dashboard-content").style.display = "none";
+  document.getElementById("pin-gate").style.display = "block";
+  document.getElementById("logout-btn").style.display = "none";
+});
+
+document.querySelectorAll("#admin-main-tabs .pill-btn").forEach((btn) => {
+  btn.addEventListener("click", () => switchTab(btn.dataset.tab));
+});
+
+document.querySelectorAll("#status-filters .pill-btn").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    document.querySelectorAll("#status-filters .pill-btn").forEach((b) => b.classList.remove("active"));
+    btn.classList.add("active");
+    adminState.filter = btn.dataset.status;
+    renderBookings();
+  });
+});
+
+document.getElementById("refresh-btn").addEventListener("click", refreshAll);
+
+document.getElementById("admin-chat-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const input = document.getElementById("admin-chat-input");
+  const text = input.value.trim();
+  if (!text || !adminState.selectedThreadId) return;
+  await apiFetch(`/api/admin/chats/${encodeURIComponent(adminState.selectedThreadId)}/reply`, {
+    method: "POST",
+    body: JSON.stringify({ text })
+  });
+  input.value = "";
+  await refreshAll();
+});
+
+document.getElementById("admin-chat-delete").addEventListener("click", async () => {
+  if (!adminState.selectedThreadId) return;
+  await apiFetch(`/api/admin/chats/${encodeURIComponent(adminState.selectedThreadId)}`, { method: "DELETE" });
+  adminState.selectedThreadId = "";
+  await refreshAll();
+});
+
+document.getElementById("admin-vouch-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  await apiFetch("/api/admin/vouches", {
+    method: "POST",
+    body: JSON.stringify({
+      customerName: document.getElementById("av-name").value,
+      servicesPurchasedCount: document.getElementById("av-count").value,
+      serviceName: document.getElementById("av-service").value,
+      rating: document.getElementById("av-rating").value,
+      comment: document.getElementById("av-comment").value
+    })
+  });
+  document.getElementById("admin-vouch-form").reset();
+  await refreshAll();
+});
+
+document.getElementById("admin-video-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  await apiFetch("/api/admin/videos", {
+    method: "POST",
+    body: JSON.stringify({
+      title: document.getElementById("vid-title").value,
+      url: document.getElementById("vid-url").value
+    })
+  });
+  document.getElementById("admin-video-form").reset();
+  await refreshAll();
+});
+
+document.getElementById("settings-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const msgEl = document.getElementById("settings-msg");
+  const newPin = document.getElementById("cfg-new-pin").value.trim();
+
+  try {
+    await apiFetch("/api/config", {
+      method: "POST",
+      body: JSON.stringify({
+        shopName: document.getElementById("cfg-shop-name").value,
+        shopStatus: document.getElementById("cfg-shop-status").value,
+        notice: document.getElementById("cfg-notice").value,
+        discordWebhookUrl: document.getElementById("cfg-webhook").value,
+        channels: {
+          description: document.getElementById("cfg-ch-desc").value,
+          youtubeUrl: document.getElementById("cfg-ch-youtube").value,
+          discordUrl: document.getElementById("cfg-ch-discord").value,
+          robloxUrl: document.getElementById("cfg-ch-roblox").value,
+          tiktokUrl: document.getElementById("cfg-ch-tiktok").value
+        },
+        newAdminPin: newPin || undefined
+      })
+    });
+    if (newPin.length >= 4) {
+      adminState.pin = newPin;
+      sessionStorage.setItem("bf_admin_pin", newPin);
+      document.getElementById("cfg-new-pin").value = "";
+    }
+    msgEl.style.color = "var(--green)";
+    msgEl.textContent = "Settings saved!";
+  } catch (err) {
+    msgEl.style.color = "var(--red)";
+    msgEl.textContent = err.message;
+  }
+});
+
+document.getElementById("test-webhook-btn").addEventListener("click", async () => {
+  const msgEl = document.getElementById("settings-msg");
+  try {
+    await apiFetch("/api/test-webhook", { method: "POST" });
+    msgEl.style.color = "var(--green)";
+    msgEl.textContent = "Test notification sent to Discord!";
+  } catch (err) {
+    msgEl.style.color = "var(--red)";
+    msgEl.textContent = "Webhook failed: " + err.message;
+  }
+});
+
+if (adminState.pin) {
+  unlockDashboard(adminState.pin).catch(() => {
+    sessionStorage.removeItem("bf_admin_pin");
+    adminState.pin = "";
+  });
+}
